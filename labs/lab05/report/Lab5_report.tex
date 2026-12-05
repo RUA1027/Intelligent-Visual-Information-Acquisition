@@ -1,0 +1,326 @@
+\documentclass[11pt,a4paper]{article}
+% Compile with XeLaTeX; Times New Roman must be installed.
+\usepackage{amsmath,newtxmath}
+\usepackage{mathspec}
+\setallmainfonts{Times New Roman}
+\setallsansfonts{Times New Roman}
+\setallmonofonts{Times New Roman}
+\usepackage[margin=21mm,top=19mm,bottom=20mm,headheight=14pt,headsep=7mm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx,booktabs,tabularx,array,siunitx}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{float,titlesec,fancyhdr,xcolor}
+\usepackage[hidelinks,pdfauthor={Shuangyang Wu, Haitian Jiang, Qiyifeng Cheng},pdftitle={Lab 5: Projector-Camera-Based Stereo Vision},pdfsubject={Intelligent Visual Information Acquisition - Group 5}]{hyperref}
+\definecolor{ink}{HTML}{20384A}
+\titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{ink}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{10pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{5pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\textfloatsep}{9pt}
+\setlength{\intextsep}{8pt}
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Intelligent Visual Information Acquisition}
+\fancyhead[R]{\small Lab 5\enspace\textbar\enspace Group 5}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\graphicspath{{figures/}}
+\sisetup{group-separator={,},group-minimum-digits=4}
+
+\begin{document}
+\begin{center}
+{\normalsize Intelligent Visual Information Acquisition}\\[4pt]
+{\LARGE\bfseries Projector-Camera-Based Stereo Vision}\\[5pt]
+{\large Lab 5 Experimental Report\enspace\textbar\enspace Group 5}\\[4pt]
+{\normalsize Shuangyang Wu\qquad Haitian Jiang\qquad Qiyifeng Cheng}
+\end{center}
+\vspace{-5pt}
+
+\section{Basic part}
+\subsection{Introduction}
+Lab~5 investigates depth measurement using structured illumination. We used the two-camera, one-projector configuration in Assignment~5~\cite{assignment}: projected patterns establish correspondences between calibrated camera views, and stereo triangulation converts disparity into depth and colored point clouds. Two acquisition sessions were completed. The first used a stripe-and-dot pattern on handheld objects. The second used a stationary skull model to compare single-pair speckle matching with Gray-code and four-step phase-shift decoding. The report examines reconstruction completeness, surface detail, missing regions and the limits of the recovered geometry.
+
+\subsection{Experiment setup}
+Two Basler cameras were connected through USB, and a projector illuminated the scene. Images were saved as \(2592\times1944\) color BMP files. The skull model stood on a box in front of the projection surface during the second session. Camera settings followed the laboratory camera guide~\cite{camera}; the exposure value is shown in its page~4 screenshot. Focus and aperture were adjusted manually at the lens. Table~\ref{tab:camera} summarizes the acquisition settings.
+
+\begin{table}[H]
+\centering\small
+\caption{Camera settings used for acquisition.}
+\label{tab:camera}
+\begin{tabularx}{\linewidth}{@{}p{0.28\linewidth}Y@{}}
+\toprule
+Parameter & Setting \\
+\midrule
+Exposure time & \(10{,}000\,\mu\mathrm{s}=10\,\mathrm{ms}\) \\
+Exposure Auto / mode & Off / Timed \\
+Gain & \(0.0\,\mathrm{dB}\) \\
+Gain Auto & Off \\
+Gamma & \(1.0\) \\
+Focus and aperture & Manual lens adjustment; no numerical lens settings were recorded \\
+Image dimensions & \(2592\times1944\) pixels, with no input resizing before rectification \\
+Stored image format & Color BMP; grayscale images derived in the reconstruction scripts \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Each session used its corresponding stereo calibration archive: \path{stereo_calibration_data.npz} for the first and \path{stereo_calibration_data_new.npz} for the second. These contain the intrinsic and distortion parameters, relative camera pose, rectification transforms, projection matrices and reprojection matrix \(Q\). Table~\ref{tab:calib} lists quantities read from the rectified projection matrices. Distances throughout the report use the millimeter scale adopted by the calibration and reconstruction code.
+
+\begin{table}[H]
+\centering\small
+\caption{Stereo parameters for the two sessions.}
+\label{tab:calib}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Quantity & First session & Second session \\
+\midrule
+Rectified focal length \(f\) (pixels) & 3659.09 & 3679.27 \\
+Baseline \(B=|P_2(1,4)/P_2(1,1)|\) (mm) & 156.51 & 140.69 \\
+Product \(fB=|P_2(1,4)|\) (pixel\,mm) & 572697.89 & 517625.54 \\
+Recorded stereo pairs & 5 & 24 \\
+\bottomrule
+\end{tabular}
+\end{table}
+The two baselines differ, so the first-session results are treated as a separate acquisition rather than as a controlled comparison under unchanged camera geometry.
+
+\clearpage
+\subsubsection*{Pattern sequence and recorded images}
+The second-session images are numbered identically in the left and right folders. Table~\ref{tab:sequence} gives their roles in \texttt{depth\_cloud.py}. The Gray-code decoder uses eight complementary pattern pairs and four phase-shift images, together with white and black references. The full sequence therefore needs a static scene. Speckle matching uses only pair~24 for correspondence estimation. Pair~23 contains a finer speckle pattern, but the reconstruction script does not process it.
+
+\begin{table}[H]
+\centering\small
+\caption{The second-session capture sequence and its use in processing.}
+\label{tab:sequence}
+\begin{tabularx}{\linewidth}{@{}p{0.14\linewidth}p{0.29\linewidth}Y@{}}
+\toprule
+Frame IDs & Projected pattern & Use \\
+\midrule
+1, 2 & White and black references & Illumination mask; frame~1 also colors the final clouds \\
+3--18 & Eight Gray-code / inverse pairs & Coarse code index; pairs are (3,4), (5,6), \ldots, (17,18) \\
+19--22 & Four phase shifts & Wrapped phase and modulation amplitude \\
+23 & Fine speckle & Captured, but not evaluated by the reconstruction script \\
+24 & Coarse speckle & SIFT row alignment and SGBM stereo matching \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{acquisition.png}
+\caption{Recorded images from the second session. Panels (a,b) show the full left and right images of pair~24. Panels (c--f) show the same crop of the left image, \(750\leq u<1800\), \(200\leq v<1150\), to make the projected patterns visible. The skull casts a shadow on the rear surface, and the box contains both bright and weakly illuminated areas.}
+\label{fig:acquisition}
+\end{figure}
+
+The images show why projected texture was useful: broad parts of the skull and box have limited natural texture, while the projected dots create local intensity changes. The same images also show a limitation of the setup. Shadowed areas receive little modulation, and bright parts of the skull and box compress the visible pattern contrast. A usable correspondence requires both cameras to see a surface with enough local or temporal contrast.
+
+The first session contains five stereo pairs in \texttt{left} and \texttt{right}. Its raw images and selected outputs are shown later in Figure~\ref{fig:first}. The archived script and results are kept separate from the 24-pair sequence; no first-session image is used in the second-session decoder.
+
+\clearpage
+\subsection{Result and data processing}
+\subsubsection{Rectification and residual row alignment}
+Both scripts first undistort and rectify the images using the stored camera parameters and bilinear remapping. In the second session, the rectified speckle pair still had a substantial vertical mismatch. SIFT descriptors were matched using a nearest-neighbor ratio of 0.75. Matches were retained when \(|v_L-v_R|<40\) pixels and \(0<u_L-u_R<900\) pixels. This left 3,943 candidate correspondences.
+
+A linear model was fitted to their row coordinates,
+\begin{equation}
+v_L=-s u_L+a u_R+b v_R+c.
+\end{equation}
+An initial least-squares fit was used to reject residuals of 3~pixels or more, after which the model was refitted to 3,929 matches. The applied image transforms were
+\begin{equation}
+\begin{aligned}
+u'_L&=u_L, & v'_L&=v_L+s(u_L-u_0),\\
+u'_R&=u_R, & v'_R&=a u_R+b v_R+c-su_0,
+\end{aligned}
+\qquad u_0=1296.
+\label{eq:affine}
+\end{equation}
+The fitted coefficients were \(s=-0.0115373\), \(a=-0.0203221\), \(b=0.9925862\), and \(c=71.8983\). On the retained matches, the median absolute row difference fell from 33.31 to 0.38~pixels, a 98.8\% reduction. This is an in-sample alignment residual, not a calibration accuracy measurement. The same transforms were then applied to all 24 pairs.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{epipolar.png}
+\caption{The saved row-alignment check for speckle pair~24. Horizontal green lines cross corresponding image rows after rectification and the additional affine correction. The image is the existing \texttt{1\_epipolar.png} output.}
+\label{fig:epipolar}
+\end{figure}
+
+\subsubsection{Single-pair speckle matching}
+The aligned grayscale images from pair~24 were resized to \(1296\times972\), and OpenCV StereoSGBM was run in \texttt{MODE\_HH}~\cite{sgbm}. Table~\ref{tab:sgbm} lists the settings actually used. The fixed-point output was divided by 16 to obtain pixel disparity, filtered with a \(5\times5\) median kernel, resized back with nearest-neighbor interpolation, and multiplied by two to restore full-resolution disparity. Depth was calculated as \(Z=fB/d\).
+
+\begin{table}[H]
+\centering\small
+\caption{SGBM settings at half resolution. The penalties retain the factor of three used in the scripts, although the matching inputs are grayscale.}
+\label{tab:sgbm}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Parameter & First session & Second session \\
+\midrule
+Minimum disparity / number of disparities & 96 / 256 & 64 / 192 \\
+Matching block size & \(7\times7\) & \(7\times7\) \\
+Smoothness penalties \(P_1/P_2\) & 1176 / 4704 & 1176 / 4704 \\
+Uniqueness ratio / prefilter cap & 8 / 63 & 8 / 63 \\
+Speckle window / speckle range & 120 / 2 & 120 / 2 \\
+Left--right maximum disparity difference & 2 & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\subsubsection{Gray-code and phase-shift matching}
+The second method decoded a projector-column label independently in each camera. A pixel was accepted only if its white-minus-black intensity exceeded 20, every complementary Gray-code pair differed by more than 4, and its phase modulation amplitude exceeded 3. These thresholds are in grayscale intensity units. The eight binary decisions were assembled from the most significant to the least significant Gray-code bit, then converted to a binary index \(k\).
+
+For the four images at IDs~19--22, the implemented wrapped phase and amplitude were
+\begin{equation}
+\begin{aligned}
+\phi&=\operatorname{atan2}(I_{90}-I_{270},I_0-I_{180})\bmod 2\pi,\\
+A&=\tfrac12\sqrt{(I_0-I_{180})^2+(I_{90}-I_{270})^2}.
+\end{aligned}
+\end{equation}
+The code index and phase were combined as
+\begin{equation}
+q=\left(k+\frac{\phi}{2\pi}\right)p,\qquad
+p=\frac{1920}{256}=7.5.
+\label{eq:code}
+\end{equation}
+Here, 1920 is the projector-width setting in the decoder. The coordinate \(q\) is a correspondence label; no projector intrinsic or extrinsic calibration is used for triangulation. The script assumes that the Gray-code cells and phase periods follow the relationship in Equation~\ref{eq:code}.
+
+For each aligned image row, the right-camera labels were sorted and the nearest label was selected for each valid left pixel. A match was retained if \(|q_L-q_R|<2\) and \(150<d<550\) pixels. This produces integer-pixel camera disparity because the matched right coordinate is an integer column, even though \(q\) contains a continuous phase term. Rows with fewer than 30 decoded pixels in either camera were skipped. Depth was again obtained from \(Z=fB/d\).
+
+In the second session, both methods kept depths strictly between 1000 and 2500~mm. Speckle matching also rejected disparities outside \(132<d<508\) pixels. The Gray-code image was saved before its later point-cloud smoothing step. Figure~\ref{fig:depths} shows these saved depth images and the depth distributions recomputed from the same data.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{saved_depths.png}
+\caption{Second-session depth results. Panels (a,b) reproduce the saved depth maps; black denotes rejected pixels. Each map uses its own 5th--95th percentile color normalization, so equal colors across these two panels do not imply equal depth. Panel (c) uses the accepted numerical depths, with 25~mm bins normalized to unit area separately for each method.}
+\label{fig:depths}
+\end{figure}
+
+The accepted depths in both methods are concentrated near the rear projection surface at about 1.8~m. The foreground object contributes depths near 1.5--1.7~m. Speckle matching also retains many pixels on the box, table and surrounding scene. The Gray-code mask is narrower because every pattern comparison and the modulation test must pass.
+
+\clearpage
+\subsubsection{Numerical results and point-cloud export}
+Reprocessing the two image sets reproduced the seven saved depth maps, the row-alignment image and all four PLY files exactly. Numerical summaries were computed from those results; the point-cloud views use the stored PLY vertices.
+
+\begin{table}[H]
+\centering\small
+\caption{Second-session reconstruction statistics. Coverage is measured over the full \(2592\times1944\) image, including unilluminated and non-overlapping regions.}
+\label{tab:latest}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Quantity & Speckle & Gray code + phase \\
+\midrule
+Accepted depth pixels & \num{1946096} & \num{817268} \\
+Full-image coverage & 38.62\% & 16.22\% \\
+Median accepted depth (mm) & 1797.31 & 1791.09 \\
+5th--95th depth percentiles (mm) & 1281.25--1833.93 & 1531.44--1835.55 \\
+Vertices in the existing PLY & \num{81088} & \num{87479} \\
+PLY selection & All accepted pixels & Foreground threshold \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Gray-code matching retained about 42\% as many pixels as speckle matching. The methods shared 813,059 accepted image locations; their median absolute depth difference there was 5.56~mm. This is cross-method agreement, not error against ground truth. Both methods use the same calibration and alignment, and much of their overlap lies on the rear surface.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{common_scale_crop.png}
+\caption{A common-scale comparison around the skull. All panels use the aligned crop \(850\leq u<1620\), \(360\leq v<1120\). The two numerical depth maps use the same 1450--1900~mm color scale; black denotes rejected pixels. Unlike Figure~\ref{fig:depths}, this figure permits direct color comparison.}
+\label{fig:crop}
+\end{figure}
+
+For point-cloud export, the speckle disparity and its accepted-pixel mask were passed to \texttt{reprojectImageTo3D}. The Gray-code export included additional processing: invalid disparities were temporarily filled with the valid median; the full disparity range was quantized to 8 bits, filtered with a \(31\times31\) median kernel and converted back to disparity. The foreground mask was calculated from the unsmoothed depths as
+\begin{equation}
+M_{\mathrm{fg}}=M_{\mathrm{valid}}\ \land\
+\left[Z<\operatorname{median}(Z\mid M_{\mathrm{valid}})-40\,\mathrm{mm}\right].
+\end{equation}
+The threshold was therefore 1751.09~mm. It selected 174,958 pixels, whose median unsmoothed depth was 1578.13~mm. It is a depth-based foreground selection, not a skull segmentation. The PLY contains the smoothed disparities at these locations, so its surface should not be read as the raw depth map.
+
+The two second-session clouds use RGB colors from the aligned white-reference image. The exporter samples every \(\max(1,\lfloor N/80000\rfloor)\)-th accepted point. This is a stride rule rather than a strict 80,000-point limit, which explains the vertex counts in Table~\ref{tab:latest}.
+
+\clearpage
+\subsection{Analysis and discussion}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{pointclouds.png}
+\caption{Point-cloud views rendered from the existing \texttt{speckle.ply} (top row) and \texttt{skull\_gray.ply} (bottom row). Left panels show front views; right panels use a \(28^\circ\) horizontal and \(8^\circ\) vertical rotation. All stored vertices and colors are included, with image-down coordinates flipped for upright display. No additional denoising, meshing or hole filling was applied to these views. The Gray-code foreground selection still includes box fragments and background streaks.}
+\label{fig:clouds}
+\end{figure}
+
+The speckle reconstruction recovers the overall skull shape, the box and a broad rear surface. Its oblique view separates these surfaces in depth, but also exposes isolated points below the object and near the scene boundary. In Figure~\ref{fig:crop}, the eye and nose regions are smoother than in the image. Half-resolution matching, a \(7\times7\) support window and median filtering all reduce small-scale variation, including real variation near thin structures and depth discontinuities.
+
+The Gray-code result preserves a recognizable skull outline, with more distinct gaps around the eye sockets and silhouette. Its raw depth map, however, has many narrow vertical holes. Weak modulation, uncertain bit decisions near stripe boundaries and imperfect row alignment are plausible causes. The current measurements do not isolate their contributions. The colored cloud appears more complete after the large median filter, but some of its visible facial detail is image texture rather than independently resolved geometry. Background streaks and the box rim remain, so the result is a partial surface reconstruction with residual outliers.
+
+\clearpage
+\subsubsection{Comparison with the first session}
+The first session tested the stereo pipeline on a leaf and headphones held in front of a patterned wall. Its script used the first calibration, fitted a separate row correction for each pair, and retained depths between 800 and 2500~mm. For the two exported clouds, only depths below 1400~mm were kept. Their colors come from the patterned left images, so the projected stripes remain visible on the reconstructed surfaces.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{first_run.png}
+\caption{First-session examples: pair~02 (top) and pair~04 (bottom). Each row shows the raw left image, its saved depth map and a view of the saved foreground cloud. The leaf, hand and headphones are partly recovered, with holes and disconnected points. The two clouds contain 109,004 and 97,339 vertices, respectively. Depth-map colors are normalized separately for each image.}
+\label{fig:first}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{First-session measurements. ``Bright'' is the fraction of raw left-image grayscale pixels \(\geq250\); near and far depths are medians over accepted pixels below 1400~mm and above 1600~mm, respectively.}
+\label{tab:old}
+\begin{tabular}{@{}crrrrr@{}}
+\toprule
+Pair & Bright (\%) & Row residual (px) & Coverage (\%) & Near (mm) & Far (mm) \\
+\midrule
+01 & 10.52 & \(7.20\to0.76\) & 46.11 & 1045.1 & 2019.2 \\
+02 & 0.03 & \(7.33\to0.88\) & 61.60 & 1008.7 & 1949.6 \\
+03 & 0.00 & \(7.92\to0.97\) & 60.76 & 1055.2 & 1951.3 \\
+04 & 0.80 & \(9.33\to1.20\) & 51.86 & 1090.3 & 1960.5 \\
+05 & 0.72 & \(8.52\to0.92\) & 53.51 & 1094.2 & 1964.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Pair~01 had the largest bright-pixel fraction and the lowest accepted coverage. This is consistent with lost pattern contrast in bright regions, although changing object position and occlusion also affect coverage. The script reports the initial row residual on all candidate matches and the final residual on retained matches; the two columns of that reduction do not use identical samples.
+
+The second session made temporal decoding possible by using a stationary object and a complete indexed sequence. It also provided a white-reference image for coloring the clouds. These changes made the object easier to inspect, but the two sessions used different scenes, calibrations, disparity ranges and masks. Their overall coverage percentages therefore cannot be interpreted as a controlled improvement score.
+
+\clearpage
+\subsubsection{Geometric limits and possible improvements}
+The additional row correction improved correspondence search, but the exported clouds still use the original \(Q\) matrix. OpenCV's reprojection assumes coordinates in the frame associated with that matrix~\cite{calib}. Equation~\ref{eq:affine} leaves horizontal coordinates unchanged, so the horizontal disparity and the implemented \(Z=fB/d\) expression are preserved for a given match. The vertical coordinate is different. Before applying the original \(Q\), the left row should be restored as
+\begin{equation}
+v_L=v'_L-s(u_L-u_0),\qquad
+Y=\frac{[v'_L-s(u_L-u_0)-c_y]Z}{f}.
+\label{eq:y}
+\end{equation}
+The existing exporter omits this inverse row transformation. Its clouds are useful for judging shape, missing regions and outliers, but their vertical metric coordinates retain a systematic inconsistency. Updating the coordinate transformation, or obtaining rectification that does not require this extra correction, would address it.
+
+Disparity uncertainty also matters at this working distance. Differentiating the depth equation gives
+\begin{equation}
+|\delta Z|\simeq\frac{Z^2}{fB}|\delta d|.
+\end{equation}
+With the second-session calibration, a one-pixel disparity error corresponds to about 5.0~mm at 1.6~m and 6.3~mm at 1.8~m. The phase-derived label is continuous, but the current nearest-column match still gives integer camera disparity. Subpixel interpolation in the correspondence step could reduce this quantization; it would not remove calibration error or incorrect code matches.
+
+The next acquisition should preserve a static rig and scene, record the camera settings with the images, and check pattern contrast on both bright surfaces and shadow boundaries before collecting the sequence. The same object and geometry should be used to compare fine and coarse speckle patterns. Pair~23 provides a recorded fine-pattern candidate, but no reconstruction result for it is claimed here. For Gray-code processing, the code/phase relationship should be checked against the projected pattern definitions, and reciprocal correspondence checks would help reject ambiguous matches. An edge-preserving disparity filter would also be preferable to filling invalid pixels and applying a large median kernel when assessing fine shape.
+
+No independent depth reference was recorded. Consequently, neither the 5.56~mm agreement between methods nor the small fitted row residual establishes absolute depth accuracy. A measured plane or reference object at several distances would be needed to assess scale bias and depth error separately from visual completeness.
+
+\subsection{Conclusion}
+The experiment produced depth maps and colored point clouds with a two-camera, one-projector system. The first session recovered parts of handheld objects, while the second supported both speckle matching and Gray-code/phase decoding of a stationary skull. Speckle matching retained more of the scene; Gray-code decoding produced a narrower, more fragmented depth map with a recognizable foreground surface after filtering. The main remaining problems are shadowed or weakly modulated regions, lost fine detail, residual background points and the mismatch between the extra row warp and the stored reprojection matrix. The results demonstrate the reconstruction pipeline and its practical limits; they do not establish a calibrated accuracy level.
+
+\section{References}
+\begingroup
+\small
+\renewcommand{\section}[2]{}
+\begin{thebibliography}{9}
+\raggedright
+\setlength{\itemsep}{2pt}
+\bibitem{assignment} Intelligent Visual Information Acquisition. \emph{Assignment \#5: Projector-Camera-Based Stereo Vision}. Course handout, pp.~1--4.
+\bibitem{camera} Intelligent Visual Information Acquisition. \emph{Learn To Use Basler Camera}. Laboratory guide, Section~2.2, pp.~3--4.
+\bibitem{sgbm} OpenCV. \emph{StereoSGBM class reference}, version~4.13.0. \url{https://docs.opencv.org/4.13.0/d2/d85/classcv_1_1StereoSGBM.html}. Accessed 25 October 2026.
+\bibitem{calib} OpenCV. \emph{Camera Calibration and 3D Reconstruction}, version~4.13.0, \texttt{reprojectImageTo3D}. \url{https://docs.opencv.org/4.13.0/d9/d0c/group__calib3d.html}. Accessed 25 October 2026.
+\end{thebibliography}
+\endgroup
+\end{document}

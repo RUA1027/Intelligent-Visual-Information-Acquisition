@@ -1,0 +1,290 @@
+% !TeX program = xelatex
+% Compile twice with XeLaTeX from this directory. All figures are local.
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,left=21mm,right=21mm,top=20mm,bottom=18mm,headheight=22pt,headsep=6mm,footskip=10mm]{geometry}
+\usepackage{fontspec,amsmath,unicode-math}
+\setmainfont{TeX Gyre Pagella}
+\setsansfont{TeX Gyre Heros}[Scale=MatchLowercase]
+\setmonofont{Latin Modern Mono}[Scale=.92]
+\setmathfont{TeX Gyre Pagella Math}
+\usepackage{graphicx,booktabs,tabularx,array,caption,fancyhdr,xcolor,titlesec,enumitem}
+\usepackage[unicode]{hyperref}
+\definecolor{ink}{HTML}{1C3442}
+\definecolor{teal}{HTML}{006771}
+\definecolor{slate}{HTML}{4D626D}
+\definecolor{rulecolor}{HTML}{BECFD1}
+\hypersetup{pdftitle={Image-Guided Acquisition of a Sparse Linear Light Field},pdfauthor={Shuangyang Wu},pdfsubject={Manual rail acquisition, adaptive view selection and depth estimation},colorlinks=true,linkcolor=teal,urlcolor=teal,citecolor=teal,bookmarksnumbered=true}
+\graphicspath{{figures/}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\footnotesize\color{slate}Sparse light-field acquisition}
+\fancyhead[R]{\sffamily\footnotesize\color{slate}Project report \enspace|\enspace Shuangyang Wu}
+\fancyfoot[C]{\sffamily\footnotesize\color{slate}\thepage}
+\renewcommand{\headrulewidth}{.35pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulecolor}\leaders\hrule height \headrulewidth\hfill}}
+\titleformat{\section}{\Large\bfseries\sffamily\color{ink}}{\thesection}{.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries\sffamily\color{ink}}{\thesubsection}{.55em}{}
+\titlespacing*{\section}{0pt}{1.4ex}{.7ex}
+\titlespacing*{\subsection}{0pt}{1.15ex}{.3ex}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt plus .6pt minus .3pt}
+\setlength{\emergencystretch}{1.5em}\raggedbottom
+\captionsetup{hypcap=false,font={small},labelfont={bf,sf,color=teal},textfont={color=ink},labelsep=period,justification=raggedright,singlelinecheck=false,skip=4pt}
+\setlength{\abovedisplayskip}{6pt}\setlength{\belowdisplayskip}{6pt}
+\newcommand{\fig}[4]{\par\begin{minipage}{\linewidth}\centering\includegraphics[width=#2\linewidth]{#1}\captionof{figure}{#3}\label{#4}\end{minipage}\par}
+\newcommand{\tcap}[2]{\captionof{table}{#1}\label{#2}}
+\newcommand{\unitmm}{\,\mathrm{mm}}
+\newcommand{\degc}{^{\circ}}
+\begin{document}
+
+\begin{center}
+{\sffamily\bfseries\color{ink}\fontsize{23}{26}\selectfont Image-Guided Acquisition of a\\Sparse Linear Light Field\par}
+\vspace{3pt}
+{\sffamily\large\color{slate}Camera localization, adaptive sampling and computational refocusing\\with a Canon EOS R50 on a hand-cranked rail\par}
+\vspace{7pt}
+{\sffamily\bfseries Shuangyang Wu}\\
+{\small College of Optical Science and Engineering, Zhejiang University}\\
+{\small Intelligent Visual Information Acquisition \enspace\textbullet\enspace Group 5 final project \enspace\textbullet\enspace November 2026}\\
+{\small Project record, 4 December 2026}
+\end{center}
+
+\textbf{Summary.} A hand-cranked camera rail can collect a light field with one camera, but a count of screw turns tells the operator little about the images already acquired. I developed a loop that uses a calibrated chessboard and background features to estimate where the camera landed, checks the resulting image, and chooses the next viewpoint from the remaining gaps. Across seven bench trials, the system logged 135 photographs and accepted 105 during acquisition. Six trials produced a depth map. On a box under fixed projected texture, the program detected a 0.400~mm overshoot and requested a quarter-turn correction. The next frame came within 0.098~mm of the target, and 86.08\% of the selected image region yielded reliable depth at export. A skull scan retained 17 views with 74.90\% coverage. A reflective lid exposed a different limitation. The board pose remained available, but six consecutive endpoint photographs failed the brightness check, so the trial ended before depth estimation. The results establish a working capture loop and depth-selective refocusing. Absolute object-depth accuracy and a quality-matched saving in views remain open measurements.
+
+\section{The acquisition problem}
+A linear light field records a static scene from a sequence of camera positions along one axis \cite{levoy}. The slope of a feature's trajectory across those views encodes its depth. Too large a gap makes correspondence ambiguous. A repeat at nearly the same position costs time and adds little angular information. On this bench, the same photograph had to serve two purposes. It measured the state of the rail for the next instruction and supplied a view that might later enter the reconstruction.
+
+\begin{minipage}{\linewidth}\centering
+\includegraphics[height=53mm]{camera-rail.jpg}\hspace{3mm}\includegraphics[height=53mm]{bench.jpg}
+\captionof{figure}{The Canon body and lens on the manual rail beside the projector (left), and the bench geometry seen from behind the camera (right). The board stays visible behind the target and establishes metric scale.}\label{fig:bench}
+\end{minipage}
+
+\textbf{My contribution.} I led the technical work across the project, from the optical setup and calibration through the acquisition software, bench trials, reconstruction and analysis. This was a Group~5 course project with Haitian Jiang and Qiyifeng Cheng. Their contributions centered on the slide deck and oral presentation.
+
+\clearpage
+\section{Measuring camera motion from photographs}
+\subsection{Apparatus and calibration}
+The Canon EOS R50 carried an RF-S 18--45~mm lens set to 18~mm. A hand crank drove the camera along a nominal 1.25~mm/turn rail. An $11\times8$ inner-corner chessboard with 20~mm squares stayed in the camera's field of view behind the target. EOS Utility wrote each CR3 file to the acquisition folder. The GUI waited for the file to finish writing, decoded it, and analyzed the image before asking for another move. The operator controlled the crank and shutter. Exposure and focus were intended to stay fixed within a scan. In D--F the projector cast a fixed pattern onto the object throughout capture.
+
+I calibrated the RAW image geometry from 32 board exposures at different distances and orientations, following the planar-target approach of Zhang \cite{zhang}. At $6000\times4000$ pixels the fitted focal lengths were $(5073.60,5069.59)$~px and the principal point was $(3047.57,2003.55)$~px. The distortion fit gave $k_1=-0.25342$, $k_2=0.13587$, $p_1=0.000333$ and $p_2=0.001574$, with $k_3$ fixed at zero. The global reprojection RMS was 1.490~px. The closest calibration views had the largest residuals (Fig.~\ref{fig:cal}). The fit therefore supplies a scale and distortion model with a measurable image residual. A separate displacement reference would be needed to bound rail-position error.
+
+\fig{calibration.png}{.87}{The 32 calibration exposures. Each point is one view at full sensor resolution. Color gives the tilt of the board. The dashed line is the global reprojection RMS.}{fig:cal}
+
+\subsection{Two endpoints define the rail}
+A perspective-$n$-point (PnP) fit maps a point on the board into the camera frame by $\mathbf X_c=R\mathbf X_b+\mathbf t$ \cite{opencv}. The camera center in board coordinates is $\mathbf C=-R^\mathsf{T}\mathbf t$. Two accepted endpoint scouts, separated by 32 commanded turns, give a baseline $B$, a unit rail direction $\mathbf u$, and an initial pitch $p_0$. A later center gives the signed position $s$ and off-axis residual $e_\perp$,
+\begin{align}
+ B&=\|\mathbf C_1-\mathbf C_0\|,\qquad \mathbf u=(\mathbf C_1-\mathbf C_0)/B,\qquad p_0=B/32,\\
+ s&=\mathbf u^\mathsf{T}(\mathbf C-\mathbf C_0),\qquad e_\perp=\|\mathbf C-\mathbf C_0-s\mathbf u\|.
+\end{align}
+When the scout orientations differ by more than $0.1\degc$, the endpoint calculation retains the individual orientations. A pitch more than 15\% from nominal flags a suspect scout. Later accepted moves of at least one turn contribute to a median travel-per-turn estimate.
+
+\subsection{What happens when the board moves}
+A board shift can mimic camera motion. I used SIFT features outside the board to fit one rail translation and three small rotations, using feature inverse depths initialized from the scouts. The scene estimate requires at least 30 matches and a fit RMS of at most 2.5~px. A board/scene rotation discrepancy over $0.15\degc$ or a rail-position disagreement over $\max(0.6\unitmm,4\sigma_{\rm scene})$ triggers a new board-to-reference transform. Previously accepted views keep their coordinates. When the background fit fails, the system falls back to the board and loses this cross-check. Set~A illustrates the consequence on page~\pageref{sec:live}.
+
+\clearpage
+\section{Choosing the next view}
+\subsection{A sampling interval from the scout pair}
+For rectified parallel cameras with focal length $f$ in pixels, a point at depth $Z$ has disparity $d=fB/Z$ across the scout baseline. Near and far features sweep at different rates as the camera moves. Following the depth dependence of plenoptic sampling \cite{chai}, I used the spread of reliable stereo disparities inside an operator-selected region of interest (ROI) to estimate a maximum useful step,
+\begin{equation}
+ \kappa=\frac{d_{98}-d_2}{B}
+       \simeq f\!\left(\frac{1}{Z_{\rm near}}-\frac{1}{Z_{\rm far}}\right),
+ \qquad \Delta_{\max}=\frac{\epsilon}{\kappa},\quad \epsilon=1\ {\rm px}.
+ \label{eq:step}
+\end{equation}
+The subscripts are the 98th and 2nd percentiles of retained semi-global stereo disparities. The units of $\kappa$ are px/mm at the planned processing resolution. The one-pixel allowance is an engineering choice. Thin foreground features outside these percentiles can still be undersampled.
+
+In set~E, $B=41.4163$~mm and $[d_2,d_{98}]=[76.75,108.125]$~px at a 1500-px long side. Equation~\eqref{eq:step} gives $\kappa=0.7576$~px/mm and $\Delta_{\max}=1.3200$~mm. The measured scout pitch was 1.2943~mm/turn, so a one-turn grid would require 33 views including the endpoints. If the view budget cannot meet the interval, the planner can lower the working resolution or shorten the baseline. In its budget-limited branch it reports the angular sampling deficit. It does not generate the missing intermediate views.
+
+\subsection{Updating the plan during acquisition}
+After the scouts, the adaptive mode subdivides wide gaps between measured positions. It visits the coarsest gaps first, choosing accessible whole-turn positions and favoring a sweep that limits backtracking. Image disagreement after depth alignment breaks ties between comparable moves. A quick review at a 500-px long side sweeps 32 inverse-depth planes. From five analyzed views and at least 10\% reliable ROI support, recent depth estimates can update the gap limit. Whole-turn rounding and mechanical slack give the operational limit plotted below.
+
+The operator receives a direction and a turn count. For target $s^*$, the remaining correction in turns is $(s^*-s)/\hat p$, using the latest measured position and pitch. The interface can round a corrective move to the nearest quarter turn. It verifies the new photograph for position, board visibility, sharpness and brightness before advancing the plan.
+
+\fig{gap-history.png}{.98}{Largest remaining interval and the operational limit at each adaptive decision. D met its operational limit after seven views. E and F stopped while their largest intervals still exceeded it. The vertical scale is logarithmic.}{fig:gaps}
+
+The relaxed stop checks changes in the 10th, 50th and 90th depth percentiles and in measured ROI share over three eligible analyses. Coverage can change by at most two percentage points between successive reviews. The depth tolerance accounts for the coarse plane spacing. A stable result can stop the scan when the widest gap is within the relaxed bound. At the final decision, E had 10 gaps above the strict operational limit and F had 16. Stability permits an earlier stop, but a weak estimate can also stabilize. D's low measured support makes that distinction concrete (Section~\ref{sec:depthresults}).
+
+\clearpage
+\section{What the acquisition loop did on the bench}\label{sec:live}
+The trials took place on 3--6 November 2026. A and B tested the pose estimate, C and D used the same white camera-shaped gift at different settings, E exercised the full correction loop, and F and W extended the test to a curved skull and a reflective lid. Each decision below is the final online disposition of one distinct logged photograph.
+
+\begin{minipage}{\linewidth}
+\tcap{Seven acquisition attempts. The initial count is the grid proposed from the scout pair. The export count is the number of views used for reconstruction. A dash marks an unavailable result.}{tab:capture}
+\centering\small\renewcommand{\arraystretch}{1.09}
+\begin{tabular*}{.99\linewidth}{@{\extracolsep{\fill}}llrrrrrr@{}}
+\toprule Set & Target and illumination & Initial & Logged & Accept & Reject & Export & Time$^{a}$\\\midrule
+A & Headphones, passive &12&33&16&17&32&28:48\\
+B & Umbrella, passive &17&17&17&0&17&9:08\\
+C & White camera, passive &17&23&21&2&21&12:05\\
+D & White camera, projected dots &8&9&7&2&7&5:18\\
+E & Box, projected dots &33&29&26&3&26&12:06\\
+F & Skull, projected dots &33&17&17&0&17&10:21\\
+W & Reflective lid, uniform white &---&7&1&6&---&5:45\\\midrule
+ & All attempts & &135&105&30& & \\\bottomrule
+\end{tabular*}
+\par\raggedright\footnotesize $^a$Minutes and seconds from first to last logged photograph. D includes one manual acceptance of an initially rejected image. Three additional RAW files in B and one in C have no online decision.
+\end{minipage}
+
+\subsection{A moved reference and a well-positioned rejection}
+In A, the online board-only estimate assigned a $0.989\degc$ camera rotation to shot~9. Offline reanalysis found a board-reference change of $0.931\degc$ and a scene-estimated camera rotation of only $0.035\degc$. The reanalysis also relaxed the position gate and disabled pitch learning. Those changes let 32 of the 33 images enter the export, compared with 16 accepted live. In B the scene cross-check operated during capture. Shot~4 produced $0.241\degc$ board rotation and $0.003\degc$ apparent camera rotation, leading to re-anchoring. B accepted every logged image but its two-turn spacing of about 2.58~mm exceeded the budget-limited estimate of 0.744~mm. In C, a frame just 0.024~mm from its target was rejected because the board brightness fell 4.45\%, beyond the $\pm3\%$ gate.
+
+\subsection{A quarter-turn correction observed on the following frame}
+In E, frame~26 landed at 27.5134~mm against a target of 27.1137~mm. Its $+0.3997$~mm error exceeded the 0.300~mm tolerance. With an estimated pitch near 1.27~mm/turn, the displayed correction rounded to $-0.25$ turns. Frame~27 measured 27.0158~mm, or $-0.0979$~mm from target, and passed. The measured displacement between photographs was 0.4976~mm. This is why the software checks the next image after a command, even for a small correction.
+
+\fig{correction.png}{.95}{Measured rail position and signed position error in E. Marker color records the final decision for each image. The labeled pair shows the rejected overshoot and the accepted retake at the same target.}{fig:correction}
+
+\clearpage
+\section{Turning accepted views into depth and refocus}
+\subsection{Rectification and shift-and-average refocusing}
+The export undistorts each view, rotates it into a common frame with its horizontal axis along the rail, and uses measured offsets $s_k$ relative to the mean camera position. At focus distance $Z$, the source-to-destination shift of view $k$ has magnitude $|f s_k/Z|$. Let $I_k^{(Z)}$ denote the warped image and $w_k$ its warped support. The refocused image is
+\begin{equation}
+ I_Z(\mathbf x)=\frac{\sum_k w_k(\mathbf x,Z)\,I_k^{(Z)}(\mathbf x)}
+                         {\sum_k w_k(\mathbf x,Z)}
+ \quad\text{where valid support is present.}
+\end{equation}
+A 1-D aperture spreads out-of-plane features primarily along the rail. In E, the box lettering and projected dots hold together when focused near 529~mm, while the background checkerboard blurs. Moving the reconstruction plane toward the board reverses that relationship (Fig.~\ref{fig:focus}). The fixed pattern also remains visible in the appearance image because every input was acquired under projection.
+
+\fig{focus-crops.jpg}{.94}{Matched crops of set E from the saved single-view reference and two synthesized focus planes. The upper patches show the box, the lower patches the background board. Each row uses the same image coordinates across all three columns.}{fig:focus}
+
+\subsection{Depth from multiview agreement}
+For each candidate inverse depth, the export shifts every grayscale view, computes the weighted inter-view intensity variance, and averages that cost over a $7\times7$ neighborhood. An aligned, textured surface produces a low cost near its true disparity. The search spaces planes uniformly in inverse depth with a nominal 0.25-pixel disparity change at the aperture edge and a maximum of 320 planes. A local parabolic fit refines the minimum. If $V_{\min}$ is the winning cost and $\overline V$ the mean cost over planes, the confidence score is
+\begin{equation}
+ c(\mathbf x)=1-\frac{V_{\min}(\mathbf x)}{\overline V(\mathbf x)+\varepsilon}.
+\end{equation}
+The final mask requires local texture, support from over 60\% of views, a minimum inside the search range, and $c>0.5$. The depth map and Boolean mask are saved separately. Blank regions therefore carry information about where the estimator lacked support. A repetitive pattern or view-dependent reflection can still yield a confident wrong match.
+
+\subsection{What the sharpness score measures}
+I split the ROI into $4\times4$ tiles, retained tiles with sufficient single-image gradient energy, and took each tile's largest Tenengrad energy across a 36-plane focus sweep divided by the corresponding single-view energy. The reported value is the median eligible-tile ratio. This allows the best plane to differ over a three-dimensional object. Every set scored below one (Table~\ref{tab:depth}). The images demonstrate a selectable focus plane, while the single view retained more local gradient energy under this metric.
+
+\clearpage
+\section{Depth coverage across six completed scans}\label{sec:depthresults}
+The ROI is the rectangle chosen for a target; it can include background and holes. Whole-frame coverage uses every pixel of the $500\times334$ export grid. For an ROI $R$, a reliable mask $M$, and depth image $Z$, the reported ROI coverage is $\sum_R M/|R|$ and the depth statistic is the median of $Z$ over passing pixels within $R$. These definitions allow a reader to reproduce both values from the arrays.
+
+\begin{minipage}{\linewidth}
+\tcap{Results computed on the exported views. The sharpness column gives the tile-wise focus-sweep ratio from Section 5. The last column counts retained points in the whole exported cloud.}{tab:depth}
+\centering\small\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule Set & Views & Whole frame (\%) & ROI (\%) & Median ROI depth (mm) & Sharpness & Points\\\midrule
+A & 32 & 30.97 & 74.26 & 826.76 & 0.925 & 33,301\\
+B & 17 & 42.82 & 78.34 & 505.91 & 0.735 & 44,667\\
+C & 21 & 20.91 & 53.74 & 432.85 & 0.915 & 29,410\\
+D & 7  & 17.18 & 73.44 & 706.11 & 0.531 & 22,049\\
+E & 26 & 20.90 & 86.08 & 528.54 & 0.708 & 32,389\\
+F & 17 & 27.50 & 74.90 & 853.70 & 0.867 & 41,917\\
+\bottomrule
+\end{tabular*}
+\end{minipage}
+
+\fig{roi-atlas.jpg}{.98}{Each pair shows the selected image rectangle and its reliable-depth map at the same coordinates. Gray denotes a masked pixel. All six maps share the same depth scale, clipped at the color-bar endpoints. The reference images use a per-scene display gain. ROI sizes differ between scans.}{fig:atlas}
+
+\subsection{The white object with and without projected texture}
+C returned reliable depth for 6,724 of 12,513 ROI pixels despite taking four extra views beyond its initial 17. The same style of white object in D under fixed dots gave 4,307 of 5,865 pixels. The change from 53.74\% to 73.44\% is consistent with more distinctive image texture. Distance, exposure, ROI and view selection also changed. The larger percentage in D therefore cannot quantify the effect of projection by itself.
+
+D also illustrates the difference between a control signal and an exported result. Its last online review measured usable depth over 5.23\% of the ROI. The scan stopped because its 7.90~mm widest gap met the 8.36~mm operational limit. The final export, which uses a different plane sweep and mask, yielded 73.44\%. The record contains no isolated test assigning the discrepancy to one implementation difference. Using the live percentage as a calibrated predictor of final coverage would have mischaracterized this run.
+
+E gave the best ROI coverage, 21,468 of 24,940 pixels, but only 20.90\% of the full image passed. The projection and crop concentrate useful texture on the box. For whole-scene reconstruction the surrounding unsupported area remains relevant.
+
+\clearpage
+\section{A curved target and an internal geometric check}
+\subsection{What the skull scan recovered}
+On 6 November I placed a skull-shaped target under fixed projected speckle. Cavities, silhouette boundaries and curved surfaces provided a more demanding test than the box. At $1/30$~s, $f/8$ and ISO~400, the controller accepted all 17 logged frames. Its scouts established a 42.359~mm baseline, and the planner chose a reduced 1125-px working long side. The original grid called for 33 positions. The final three reviews stabilized near 72\% online ROI support, and the largest remaining gap was 2.981~mm. It fell within the relaxed 3.44~mm bound. All 16 gaps still exceeded the strict operational limit of 1.839~mm.
+
+\fig{skull.jpg}{.93}{F under continuous projected texture. The outline on the reference view marks the selected rectangle. The right panel magnifies the saved depths in that rectangle, with gray for missing estimates and a narrower scale than Fig.~\ref{fig:atlas} to show foreground relief.}{fig:skull}
+
+Of the 8,352 pixels in the rectangle, 6,256 passed the export mask. The median reliable depth was 853.70~mm. The image resolves a foreground relief, with unsupported areas around parts of the contour. Back-projecting reliable image coordinates gives $X=(u-c_x)Z/f_x$ and $Y=(v-c_y)Z/f_y$ in the rectified camera frame. The exporter removes neighborhoods that span a large depth jump before writing a colored cloud. Its 41,917 vertices include the rest of the scene; they are not a count of skull-surface measurements.
+
+\subsection{What can be checked with the background board}
+The board is a textured surface with a known planar geometry. Its PnP pose yields a depth at each pixel by intersecting the viewing ray with the fitted plane. I compared those depths to the light-field output inside a shrunken board polygon. The table gives signed median bias, median absolute percentage difference and its 90th percentile. All pixels in the evaluated polygon passed the mask in these exports.
+
+\begin{minipage}{\linewidth}
+\tcap{Agreement between light-field depth and the fitted board plane. A positive bias means the reconstructed board lay farther from the camera.}{tab:board}
+\centering\small\renewcommand{\arraystretch}{1.08}
+\begin{tabular*}{.92\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule Set & Board depth (mm) & Median abs. (\%) & P90 abs. (\%) & Bias (mm) & RMS (mm)\\\midrule
+A & 885.05 & 0.145 & 0.542 & $+0.49$ & 6.22\\
+B & 886.12 & 0.229 & 0.540 & $+1.71$ & 4.75\\
+C & 1016.31 & 0.087 & 0.329 & $-0.31$ & 1.96\\
+D & 1024.61 & 0.260 & 0.562 & $+2.19$ & 4.45\\
+E & 1020.91 & 0.192 & 0.434 & $-1.40$ & 2.68\\
+F & 1387.20 & 0.216 & 0.406 & $+2.95$ & 3.60\\\bottomrule
+\end{tabular*}
+\end{minipage}
+
+The check can expose an inconsistent warp, camera frame or depth scale. Both sides inherit the same calibration and board geometry, so a scale error can affect them together. The $0.216\%$ median for F describes agreement on the background plane. The skull has neither measured surface geometry nor a separately registered reference scan.
+
+\clearpage
+\section{Where the loop stopped on a reflective lid}
+After the initial presentation, the instructor asked whether the system would still work on a smooth, strongly reflective object. I tested a drinking-cup lid with the projector displaying a uniform white field. No dot texture was projected. The exposure was the same as in F, and illumination, exposure and board placement remained fixed throughout the attempt. F and W differ in both object and illumination, so they provide two operating examples rather than a controlled material comparison.
+
+\fig{lid-screen.jpg}{.91}{Two crops from the actual interface after W frame 0202. The preview shows the bright lid in the fixed ROI and detected board corners. The new 11-turn instruction followed a candidate endpoint distance of 53.79~mm while the scout was still unaccepted.}{fig:lid}
+
+\begin{minipage}{\linewidth}
+\tcap{W's six attempts at the second scout. Brightness change is board intensity relative to the accepted first scout. Near-saturation is the share of pixels in the fixed image rectangle with any channel at least 250/255.}{tab:w}
+\centering\small\renewcommand{\arraystretch}{1.12}
+\begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}lrrrrl@{}}
+\toprule Frame & Command (turns) & Candidate $B$ (mm) & Brightness (\%) & Near-sat. (\%) & Rejection\\\midrule
+0199 & $+32$ &42.60& $-8.50$ & 8.64 & Brightness\\
+0200 & 0     &43.04& $-8.75$ & 8.66 & Brightness\\
+0201 & 0     &43.00& $-15.55$& 8.67 & Brightness\\
+0202 & 0     &53.79& $-12.05$& 4.05 & Brightness, baseline\\
+0203 & $-11$ &32.20& $-10.81$&12.65 & Brightness, baseline\\
+0204 & $+6.25$&18.48& $-9.79$&16.81 & Brightness, baseline\\\bottomrule
+\end{tabular*}
+\end{minipage}
+
+The chessboard was detected in all seven photographs, including the first scout. The PnP reprojection RMS remained between 0.311 and 0.336~px at analysis scale, and the six sharpness ratios exceeded the 0.85 minimum. Every retry nevertheless exceeded the $\pm3\%$ board-brightness tolerance. The final three also failed the baseline check. Near-saturation above 1\% produces an advisory warning; it did not by itself reject a frame.
+
+Frames 0200 and 0201 are particularly informative. With zero motion commanded, their candidate distances differed by only 0.04~mm, while the board-brightness change shifted from $-8.75\%$ to $-15.55\%$. Another zero-turn command preceded a 10.79~mm jump in the candidate distance. The images contain no independent rail reading that explains the jump. Nor does the fixed rectangle establish how much of the moving lid itself was clipped.
+
+Only the first scout was accepted. W therefore had no validated rail frame, sampling plan or depth export. The failure occurred at acquisition initialization. Whether multiview depth could recover this surface after a successful capture is a different experiment. The actionable observation here is that the interface continued to offer mechanical corrections while the photometric rejection persisted.
+
+\clearpage
+\section{Interpretation and next experiments}
+\subsection{What the seven trials establish}
+The strongest evidence for image-guided capture is a recorded decision followed by an observable consequence. In E, a signed error led to a specific crank instruction, a new photograph and an accepted position. In B, the disagreement between the board and the wider scene changed which reference the estimator trusted. W supplies a boundary case in which localization remained available while acquisition failed. For an operator deciding what to do next, these are three distinct outcomes.
+
+The evidence for adaptive sampling is narrower. E retained 26 of 33 initially planned views and F retained 17 of 33. Both stopped with a stable coarse estimate and unresolved strict gaps. Neither scene was also acquired on its full fixed grid under identical conditions. A reduction relative to the proposed grid is observable; equivalent reconstruction quality with fewer exposures has yet to be measured. The same distinction applies to mechanical accuracy. A 0.300~mm acceptance tolerance describes the decision in E. It supplies no independent estimate of the camera's absolute positioning error.
+
+\subsection{Tests that would change the engineering decision}
+\textbf{First, give a repeated brightness rejection its own recovery path.} Capture a stationary sequence under W's white field with a fixed exposure, recording board brightness and a tracked lid mask. Repeat with the board lit independently and diffusely. If the mismatch persists with zero motion, the operator can investigate intensity drift before attempting another rail correction. If it appears only after translation, an encoder or dial indicator would help separate carriage motion from image-pose error. The controller can preserve valid pose observations while suspending new motion instructions pending a usable scout pair.
+
+\textbf{Then compare acquisition policies at the same task quality.} For each static target, acquire a dense reference sequence and make the online selector choose from those exact positions without access to future frames. Compare fixed and adaptive subsets on held-out views and an independently measured plane or step target. Follow the replay with repeated live scans to include operator travel, settling, retakes and transfer time. Report completion rate alongside coverage, robust depth error and elapsed time, including failed attempts. A stopping rule can then require a minimum usable area as well as stability.
+
+\textbf{Separate texture for geometry from appearance.} On a weakly textured diffuse object, acquire paired projector-OFF and projector-ON images without moving the camera between the pair. Use the ON image for correspondence and the OFF image for refocusing, verifying registration before transferring a depth map. For a highly reflective object, first establish whether image features persist at fixed surface locations as viewpoint changes. A bright highlight can move independently of the surface point required by the variance model. Changing the illumination and measuring what remains matchable precedes a choice of reconstruction method.
+
+\subsection{Conclusion}
+The bench experiments show where photograph-by-photograph feedback earns its cost. It can recover a missed rail position, preserve a common coordinate frame across a board disturbance, and stop a scan with a usable depth and refocus export. They also show what the next version has to measure. Online stability needs a task-quality floor, reflective scenes need photometric recovery before further motion, and accuracy needs a reference independent of the board used for localization.
+
+\clearpage
+\appendix
+\section{Implementation, records and reproducibility}
+The instrument, software and retained sessions belong to the Group~5 project archive \cite{group}. The organization below allows the results to be checked from the shipped project directory. Each session has its own \texttt{\_lf\_log/}. Paths are relative to the archive, so the checks do not depend on the original acquisition computer.
+
+\begin{minipage}{\linewidth}
+\tcap{Where to trace a reported decision or quantity. The six completed sessions each have one time-stamped export directory.}{tab:files}
+\centering\small\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{.98\linewidth}{@{}>{\raggedright\arraybackslash}p{.34\linewidth} >{\raggedright\arraybackslash}X@{}}
+\toprule Archive file or module & Contents and use\\\midrule
+\texttt{calibrate\_r50.py} and \texttt{r50\_intrinsics\_raw.json} & Calibrator in \texttt{code/} and fitted RAW camera model in \texttt{data/calibration/}. Records the image size, intrinsics, distortion and residuals for each calibration view.\\
+\texttt{lf\_capture\_gui.py}, \texttt{lf\_common.py} & Operator interface, folder watching and shared file and image handling. EOS Utility supplies the photographs.\\
+\texttt{lf\_analysis.py}, \texttt{lf\_scene.py} & Board pose, scene tracking, scout disparity, view planning, acceptance and adaptive stopping. The recorded configuration and thresholds for each run reside in its session file.\\
+\texttt{capture\_log.csv}, \texttt{session.json}, \texttt{views.csv} & Original decisions and reasons, state and adaptive history, and selected view coordinates. Keep the final decision per filename for online counts.\\
+\texttt{lf\_export.py}, \texttt{export\_*/} & Export implementation and its saved depth arrays, masks, summaries, point clouds, focus sweeps and parallax views. Set A also includes its offline reanalysis.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+
+\subsection*{Reproducing a coverage value}
+In E's \texttt{depth.npz}, \texttt{roi\_box} is $(67,138,282,254)$ in the depth grid. The upper coordinate of each slice is exclusive. The ROI therefore has $(282-67)(254-138)=24{,}940$ pixels. The Boolean array \texttt{reliable} is true for 21,468 of them. Their ratio is 0.860786, and the median of \texttt{depth} over those pixels is 528.54~mm. Repeating the same calculation for F yields $6256/8352=0.749042$. For W the export directory is absent because the session stayed at the second scout.
+
+\subsection*{Interpreting the saved conditions}
+The software's \texttt{projector} flag describes the alternating OFF/ON capture option. All reported exports have this option off. D--F used physical projection continuously, and W used the projector for uniform illumination. The associated session records, original photographs and group report establish the physical configurations. Keep those two meanings separate when reproducing a figure or comparing the scene groups.
+
+\renewcommand{\refname}{References}
+\begin{thebibliography}{5}
+\setlength{\itemsep}{1pt}\small
+\bibitem{levoy} M. Levoy and P. Hanrahan. \href{https://graphics.stanford.edu/papers/light/}{Light Field Rendering}. Proceedings of SIGGRAPH, 1996, pp. 31--42.
+\bibitem{zhang} Z. Zhang. \href{https://www.microsoft.com/en-us/research/publication/a-flexible-new-technique-for-camera-calibration/}{A Flexible New Technique for Camera Calibration}. IEEE Transactions on Pattern Analysis and Machine Intelligence, 22(11), 2000, pp. 1330--1334.
+\bibitem{opencv} OpenCV. \href{https://docs.opencv.org/4.x/d5/d1f/calib3d_solvePnP.html}{Perspective-$n$-Point (PnP) Pose Computation}. OpenCV 4.x calibration and 3D reconstruction documentation.
+\bibitem{chai} J.-X. Chai, X. Tong, S.-C. Chan and H.-Y. Shum. \href{https://doi.org/10.1145/344779.344932}{Plenoptic Sampling}. Proceedings of SIGGRAPH, 2000, pp. 307--318.
+\bibitem{group} S. Wu, H. Jiang and Q. Cheng. \emph{Image-Guided Acquisition of a Sparse Linear Light Field}. Group~5 final project report, Intelligent Visual Information Acquisition, Zhejiang University, November 2026. Accompanying code, capture logs and reconstruction exports.
+\end{thebibliography}
+
+\end{document}
